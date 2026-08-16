@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>かをりん　エンタメ・ノート</title>
+<title>えんためノート</title>
   <link rel="apple-touch-icon" href="entame-note_icon_v4.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -211,7 +211,7 @@
 <body>
 
 <header>
-  <h1>かをりん　エンタメ・ノート</h1>
+  <h1>えんためノート</h1>
   <div class="count" id="count"></div>
   <div class="toolbar">
     <input class="search" id="search" type="search" placeholder="タイトル・出演者・場所で検索">
@@ -332,7 +332,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const BUILD_ID = '2026-07-19-7'; // 更新のたびにこの値を変更する（キャッシュ検知用）
+const BUILD_ID = '2026-07-19-8'; // 更新のたびにこの値を変更する（キャッシュ検知用）
 (function(){
   try{
     var already = sessionStorage.getItem('entame-log-cachecheck');
@@ -884,7 +884,7 @@ function exportJSON(){
   const blob = new Blob([JSON.stringify(entries,null,2)],{type:'application/json'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'かをりん_エンタメノート.json';
+  a.download = 'えんためノート.json';
   a.click();
   URL.revokeObjectURL(a.href);
 }
