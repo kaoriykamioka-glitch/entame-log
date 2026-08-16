@@ -284,7 +284,7 @@
     <div class="field"><label>感想</label><textarea id="inImpression" placeholder="自分の感想"></textarea></div>
 
     <div class="sheet-btns">
-      <button class="btn ghost" onclick="closeSheet()">キャンセル</button>
+      <button class="btn ghost" onclick="cancelSheet()">キャンセル</button>
       <button class="btn primary" onclick="saveEntry()">保存</button>
     </div>
   </div>
@@ -332,7 +332,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const BUILD_ID = '2026-07-19-8'; // 更新のたびにこの値を変更する（キャッシュ検知用）
+const BUILD_ID = '2026-07-19-9'; // 更新のたびにこの値を変更する（キャッシュ検知用）
 (function(){
   try{
     var already = sessionStorage.getItem('entame-log-cachecheck');
@@ -694,7 +694,70 @@ document.getElementById('starPicker').addEventListener('click', (ev)=>{
   const v = +t.dataset.v;
   currentRating = (currentRating === v) ? 0 : v;
   renderStars();
+  saveDraft();
 });
+
+const DRAFT_KEY = 'entame-log-draft-v1';
+let draftSaveTimer = null;
+
+function saveDraft(){
+  if(!document.getElementById('overlay').classList.contains('show')) return;
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(()=>{
+    try{
+      const draft = {
+        editingId,
+        genre: document.getElementById('inGenre').value,
+        date: document.getElementById('inDate').value,
+        time: document.getElementById('inTime').value,
+        title: document.getElementById('inTitle').value,
+        program: document.getElementById('inProgram').value,
+        place: document.getElementById('inPlace').value,
+        performers: document.getElementById('inPerformers').value,
+        review: document.getElementById('inReview').value,
+        impression: document.getElementById('inImpression').value,
+        rating: currentRating
+      };
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    }catch(e){}
+  }, 300);
+}
+
+function clearDraft(){
+  try{ localStorage.removeItem(DRAFT_KEY); }catch(e){}
+}
+
+function cancelSheet(){
+  clearDraft();
+  closeSheet();
+}
+
+function loadDraftIfAny(){
+  try{
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if(!raw) return;
+    const draft = JSON.parse(raw);
+    editingId = draft.editingId || null;
+    document.getElementById('sheetTitle').textContent = editingId ? '記録を編集' : '記録を追加';
+    document.getElementById('inGenre').value = draft.genre || '';
+    document.getElementById('inDate').value = draft.date || '';
+    document.getElementById('inTime').value = draft.time || '';
+    document.getElementById('inTitle').value = draft.title || '';
+    document.getElementById('inProgram').value = draft.program || '';
+    document.getElementById('inPlace').value = draft.place || '';
+    document.getElementById('inPerformers').value = draft.performers || '';
+    document.getElementById('inReview').value = draft.review || '';
+    document.getElementById('inImpression').value = draft.impression || '';
+    currentRating = draft.rating || 0;
+    renderStars();
+    renderGenrePicks(draft.genre || '');
+    document.getElementById('overlay').classList.add('show');
+    toast('前回途中だった入力を復元しました');
+  }catch(e){}
+}
+
+document.getElementById('overlay').addEventListener('input', saveDraft);
+document.getElementById('overlay').addEventListener('change', saveDraft);
 
 document.getElementById('inGenre').addEventListener('input', ()=>{
   renderGenrePicks(document.getElementById('inGenre').value.trim());
@@ -820,6 +883,7 @@ async function saveEntry(){
   try{
     entries = await apiCall('upsert', {entry: entryObj});
     persist(); renderChips(); render();
+    clearDraft();
     toast(isEdit ? '更新しました' : '追加しました');
   }catch(err){
     toast('応答を確認できませんでした。最新の状態を確認しています…');
@@ -828,9 +892,10 @@ async function saveEntry(){
       entries = latest;
       persist(); renderChips(); render();
       const saved = entries.some(x=>x.id===entryObj.id && x.title===entryObj.title);
-      toast(saved ? '保存できていました' : '保存に失敗しました（通信環境をご確認ください）');
+      if(saved) clearDraft();
+      toast(saved ? '保存できていました' : '保存に失敗しました（下書きとして保持しています）');
     }catch(err2){
-      toast('保存に失敗しました（通信環境をご確認ください）');
+      toast('保存に失敗しました（下書きとして保持しています）');
     }
   }
 }
@@ -925,6 +990,7 @@ function toast(msg){
 document.getElementById('search').addEventListener('input', render);
 document.getElementById('sort').addEventListener('change', render);
 loadEntries();
+loadDraftIfAny();
 
 /* ===================== カレンダー(ICS)取り込み ===================== */
 
