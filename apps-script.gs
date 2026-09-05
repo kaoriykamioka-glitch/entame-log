@@ -4,7 +4,7 @@
 
 const SHEET_NAME = 'entries';
 const HEADERS = ['id','genre','date','time','title','program','place','performers','rating','review','impression','updatedAt'];
-const TOKEN = '350458bb8a044dcfacd9d0e3de131ed1'; // 簡易トークン。公開リポジトリのJSに埋め込むため、本当のセキュリティにはならない点に注意。
+const TOKEN = '1e83e3d846fbc34054f8ae5379db1e42'; // 簡易トークン。公開リポジトリのJSに埋め込むため、本当のセキュリティにはならない点に注意。
 
 function getSheet_(){
   const ss = SpreadsheetApp.getActiveSpreadsheet();
