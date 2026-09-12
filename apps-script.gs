@@ -83,12 +83,24 @@ function upsertEntry_(sheet, entry){
   const data = sheet.getDataRange().getValues();
   const headers = data[0];
   const idCol = headers.indexOf('id');
+  const titleCol = headers.indexOf('title');
+  const dateCol = headers.indexOf('date');
   entry.updatedAt = new Date().toISOString();
   const rowValues = headers.map(function(h){ return entry[h] !== undefined ? entry[h] : ''; });
   for(let i=1;i<data.length;i++){
     if(data[i][idCol] === entry.id){
       sheet.getRange(i+1,1,1,headers.length).setValues([rowValues]);
       return;
+    }
+  }
+  // idが一致しなくても、タイトル・日付が完全に一致する行があれば新規追加せず上書きする
+  // （同じ内容が繰り返し送られてきても重複が増え続けないようにするため）
+  if(entry.title && entry.date){
+    for(let i=1;i<data.length;i++){
+      if(data[i][titleCol] === entry.title && data[i][dateCol] === entry.date){
+        sheet.getRange(i+1,1,1,headers.length).setValues([rowValues]);
+        return;
+      }
     }
   }
   sheet.appendRow(rowValues);
