@@ -593,6 +593,7 @@ function renderCard(e){
       </div>
       <div class="actions">
         <button class="icon-btn" onclick="openSheet('${e.id}')" aria-label="編集">✎</button>
+        <button class="icon-btn" onclick="duplicateEntry('${e.id}')" aria-label="複製して新規登録" title="複製して新規登録">⧉</button>
         <button class="icon-btn" onclick="removeEntry('${e.id}')" aria-label="削除">🗑</button>
       </div>`}
     </div>`;
@@ -785,6 +786,33 @@ function openSheet(id){
   renderStars();
   renderGenrePicks(e ? (e.genre||'') : '');
   document.getElementById('overlay').classList.add('show');
+}
+
+// 既存の記録を複製して新規登録フォームを開く（劇評・感想・評価は引き継がない）
+function duplicateEntry(id){
+  const e = entries.find(x=>x.id===id);
+  if(!e){
+    toast('最新の状態を読み込み直してください（一覧を再読み込みします）');
+    loadEntries();
+    return;
+  }
+  editingId = null;
+  document.getElementById('sheetTitle').textContent = '記録を追加（複製）';
+  document.getElementById('inGenre').value = e.genre || '';
+  document.getElementById('inDate').value = new Date().toISOString().slice(0,10);
+  document.getElementById('inTime').value = e.time || '';
+  document.getElementById('inTitle').value = e.title || '';
+  document.getElementById('inProgram').value = e.program || '';
+  document.getElementById('inPlace').value = e.place || '';
+  document.getElementById('inPerformers').value = e.performers || '';
+  document.getElementById('inReview').value = '';
+  document.getElementById('inImpression').value = '';
+  currentRating = 0;
+  renderStars();
+  renderGenrePicks(e.genre || '');
+  document.getElementById('overlay').classList.add('show');
+  saveDraft();
+  toast('複製しました。日付などを直して保存してください');
 }
 
 function closeSheet(){
