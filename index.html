@@ -227,7 +227,6 @@
 <main><div id="list"></div></main>
 
 <footer>
-  <button class="link-btn" onclick="openIcsSheet()">カレンダーから取り込む</button>
   <button class="link-btn" onclick="exportJSON()">書き出し（保存用）</button>
   <button class="link-btn" onclick="document.getElementById('importFile').click()">読み込み</button>
   <button class="link-btn" id="selectModeBtn" onclick="toggleSelectMode()">まとめて削除</button>
@@ -286,35 +285,6 @@
     <div class="sheet-btns">
       <button class="btn ghost" onclick="cancelSheet()">キャンセル</button>
       <button class="btn primary" onclick="saveEntry()">保存</button>
-    </div>
-  </div>
-</div>
-
-<div class="overlay" id="icsOverlay" onclick="if(event.target===this)closeIcsSheet()">
-  <div class="sheet">
-    <h2>カレンダーから取り込む</h2>
-    <div class="field">
-      <label>ICSファイル</label>
-      <button type="button" onclick="document.getElementById('icsFileInput').click()">ICSファイルを選ぶ</button>
-      <input type="file" id="icsFileInput" accept=".ics,text/calendar" style="display:none">
-      <div class="help-text" id="icsFileName">Googleカレンダーの設定 →「カレンダーの統合」にある該当カレンダーの「エクスポート」から書き出したicsファイルを選んでください。</div>
-    </div>
-    <div class="field">
-      <label>キーワードで絞り込み（任意・タイトルや場所に一致するものだけ表示）</label>
-      <input type="text" id="icsKeyword" placeholder="例：相撲" oninput="renderIcsList()">
-    </div>
-    <div class="field">
-      <label>この日付以降の予定だけ表示（任意）</label>
-      <input type="date" id="icsSinceDate" onchange="renderIcsList()">
-    </div>
-    <div class="ics-toolbar">
-      <label><input type="checkbox" id="chkIcsShowAll" onchange="toggleIcsShowAll()"> すべての予定を表示</label>
-      <span>芝居・映画などのキーワードで自動絞り込み中</span>
-    </div>
-    <div class="ics-list" id="icsList"><div class="ics-empty">ICSファイルを選択してください</div></div>
-    <div class="sheet-btns">
-      <button class="btn ghost" onclick="closeIcsSheet()">閉じる</button>
-      <button class="btn primary" id="icsImportBtn" onclick="importSelectedIcs()" disabled>選択した予定を取り込む（0件）</button>
     </div>
   </div>
 </div>
@@ -593,6 +563,7 @@ function renderCard(e){
       </div>
       <div class="actions">
         <button class="icon-btn" onclick="openSheet('${e.id}')" aria-label="編集">✎</button>
+        <button class="icon-btn" onclick="addToCalendar('${e.id}')" aria-label="Googleカレンダーに転記" title="Googleカレンダーに転記">📅</button>
         <button class="icon-btn" onclick="duplicateEntry('${e.id}')" aria-label="複製して新規登録" title="複製して新規登録">⧉</button>
         <button class="icon-btn" onclick="removeEntry('${e.id}')" aria-label="削除">🗑</button>
       </div>`}
@@ -1020,231 +991,35 @@ document.getElementById('sort').addEventListener('change', render);
 loadEntries();
 loadDraftIfAny();
 
-/* ===================== カレンダー(ICS)取り込み ===================== */
+/* ===================== Googleカレンダーへ転記 ===================== */
 
-const GENRE_RULES = [
-  {genre:'歌舞伎', kws:['歌舞伎']},
-  {genre:'文楽', kws:['文楽']},
-  {genre:'能・狂言', kws:['能楽','狂言']},
-  {genre:'演劇', kws:['芝居','演劇','舞台','戯曲','公演']},
-  {genre:'宝塚・ミュージカル', kws:['ミュージカル','宝塚']},
-  {genre:'映画', kws:['映画','シネマ','上映']},
-  {genre:'音楽・ライブ', kws:['コンサート','ライブ','リサイタル','オーケストラ']},
-  {genre:'落語', kws:['落語','寄席','独演会']},
-  {genre:'朗読会', kws:['朗読']},
-  {genre:'美術館・博物館', kws:['展覧会','美術展','個展','美術館','博物館']},
-  {genre:'街歩き・旅行', kws:['街歩き','旅行','ツアー','散策']},
-  {genre:'相撲', kws:['相撲','大相撲','十両','幕内']}
-];
-const ALL_ICS_KEYWORDS = GENRE_RULES.flatMap(r=>r.kws);
-
-function guessGenre(text){
-  for(const rule of GENRE_RULES){
-    if(rule.kws.some(k=>text.includes(k))) return rule.genre;
-  }
-  return '';
-}
-
-function matchesIcsKeyword(text){
-  return ALL_ICS_KEYWORDS.some(k=>text.includes(k));
-}
-
-function unfoldICS(text){
-  const lines = text.replace(/\r\n/g,'\n').split('\n');
-  const out = [];
-  for(const line of lines){
-    if((line.startsWith(' ') || line.startsWith('\t')) && out.length){
-      out[out.length-1] += line.slice(1);
-    }else{
-      out.push(line);
-    }
-  }
-  return out;
-}
-
-function unescapeICSText(s){
-  return s.replace(/\\n/gi,'\n').replace(/\\,/g,',').replace(/\\;/g,';').replace(/\\\\/g,'\\');
-}
-
-function parseICSDate(value, params){
-  const m = value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2}))?(Z)?$/);
-  if(!m) return null;
-  const [, y, mo, d, hh, mi, ss, z] = m;
-  if(!hh){
-    return { date: `${y}-${mo}-${d}`, time: '' };
-  }
-  if(z){
-    const utc = new Date(Date.UTC(+y, +mo-1, +d, +hh, +mi, +(ss||0)));
-    const yy = utc.getFullYear(), mm = String(utc.getMonth()+1).padStart(2,'0'), dd = String(utc.getDate()).padStart(2,'0');
-    const HH = String(utc.getHours()).padStart(2,'0'), MM = String(utc.getMinutes()).padStart(2,'0');
-    return { date:`${yy}-${mm}-${dd}`, time:`${HH}:${MM}` };
-  }
-  return { date:`${y}-${mo}-${d}`, time:`${hh}:${mi}` };
-}
-
-function parseICS(text){
-  const lines = unfoldICS(text);
-  const events = [];
-  let cur = null;
-  let inSubBlock = false; // VALARM・VTIMEZONEなどVEVENT内の入れ子ブロック（それぞれ独自のSUMMARY等を持つことがある）
-  for(const raw of lines){
-    const line = raw.trim();
-    if(line === 'BEGIN:VEVENT'){ cur = {}; inSubBlock = false; continue; }
-    if(line === 'END:VEVENT'){ if(cur) events.push(cur); cur = null; inSubBlock = false; continue; }
-    if(!cur) continue;
-    if(line.startsWith('BEGIN:')){ inSubBlock = true; continue; }
-    if(line.startsWith('END:')){ inSubBlock = false; continue; }
-    if(inSubBlock) continue; // VALARMのSUMMARY（メール件名の定型文など）で本来のタイトルを上書きしないようにする
-    const colonIdx = line.indexOf(':');
-    if(colonIdx === -1) continue;
-    const left = line.slice(0, colonIdx);
-    const value = line.slice(colonIdx+1);
-    const semiIdx = left.indexOf(';');
-    const prop = (semiIdx===-1 ? left : left.slice(0,semiIdx)).toUpperCase();
-    const params = semiIdx===-1 ? '' : left.slice(semiIdx+1);
-    if(prop === 'SUMMARY') cur.title = unescapeICSText(value);
-    else if(prop === 'LOCATION') cur.location = unescapeICSText(value);
-    else if(prop === 'DTSTART'){
-      const parsed = parseICSDate(value, params);
-      if(parsed){ cur.date = parsed.date; cur.time = parsed.time; }
-    }
-  }
-  return events.filter(e=>e.title && e.date);
-}
-
-let icsEvents = [];
-let icsSelected = new Set();
-
-function openIcsSheet(){
-  icsEvents = [];
-  icsSelected = new Set();
-  document.getElementById('chkIcsShowAll').checked = false;
-  document.getElementById('icsKeyword').value = '';
-  const dates = entries.map(e=>e.date).filter(Boolean).sort();
-  document.getElementById('icsSinceDate').value = dates.length ? dates[dates.length-1] : '';
-  document.getElementById('icsFileName').textContent =
-    'Googleカレンダーの設定 →「カレンダーの統合」にある該当カレンダーの「エクスポート」から書き出したicsファイルを選んでください。';
-  renderIcsList();
-  document.getElementById('icsOverlay').classList.add('show');
-}
-
-function closeIcsSheet(){
-  document.getElementById('icsOverlay').classList.remove('show');
-}
-
-function handleIcsFile(ev){
-  const file = ev.target.files[0];
-  if(!file) return;
-  const reader = new FileReader();
-  reader.onload = ()=>{
-    try{
-      const parsed = parseICS(reader.result);
-      const beforeCount = parsed.length;
-      icsEvents = parsed.filter(e => !entries.some(x=>x.title===e.title && x.date===e.date));
-      const alreadyImported = beforeCount - icsEvents.length;
-      icsSelected = new Set();
-      icsEvents.forEach((e,i)=>{
-        if(matchesIcsKeyword((e.title||'')+(e.location||''))) icsSelected.add(i);
-      });
-      document.getElementById('icsFileName').textContent = icsEvents.length
-        ? `${file.name}（新規${icsEvents.length}件${alreadyImported ? '／取込済み'+alreadyImported+'件を除外' : ''}）`
-        : (alreadyImported ? `${file.name}（すべて取込済みでした）` : `${file.name}（予定が見つかりませんでした）`);
-      renderIcsList();
-    }catch(err){
-      toast('ICSファイルを読み込めませんでした');
-    }
-  };
-  reader.readAsText(file);
-  ev.target.value = '';
-}
-
-function toggleIcsShowAll(){
-  renderIcsList();
-}
-
-function getVisibleIcsIndices(){
-  const showAll = document.getElementById('chkIcsShowAll').checked;
-  const sinceDate = document.getElementById('icsSinceDate').value;
-  const keyword = document.getElementById('icsKeyword').value.trim().toLowerCase();
-  return icsEvents.map((e,i)=>i).filter(i=>{
-    const e = icsEvents[i];
-    if(sinceDate && e.date && e.date < sinceDate) return false;
-    if(keyword) return ((e.title||'')+(e.location||'')).toLowerCase().includes(keyword);
-    if(showAll) return true;
-    return matchesIcsKeyword((e.title||'')+(e.location||'')) || icsSelected.has(i);
-  });
-}
-
-function renderIcsList(){
-  const list = document.getElementById('icsList');
-  const indices = getVisibleIcsIndices();
-  indices.sort((a,b)=> (icsEvents[a].date||'').localeCompare(icsEvents[b].date||''));
-
-  if(!icsEvents.length){
-    list.innerHTML = `<div class="ics-empty">ICSファイルを選択してください</div>`;
-  }else if(!indices.length){
-    list.innerHTML = `<div class="ics-empty">条件に一致する予定がありません。日付や「すべての予定を表示」をお試しください</div>`;
+function addToCalendar(id){
+  const e = entries.find(x=>x.id===id);
+  if(!e || !e.date){ toast('日付が入っていないため転記できません'); return; }
+  const [y,m,d] = e.date.split('-').map(Number);
+  const p2 = n => String(n).padStart(2,'0');
+  const fmt = dt => `${dt.getFullYear()}${p2(dt.getMonth()+1)}${p2(dt.getDate())}`;
+  const fmtT = dt => `${fmt(dt)}T${p2(dt.getHours())}${p2(dt.getMinutes())}00`;
+  let dates;
+  if(e.time && /^\d{1,2}:\d{2}/.test(e.time)){
+    const [hh,mm] = e.time.split(':').map(Number);
+    const st = new Date(y,m-1,d,hh,mm);
+    const en = new Date(y,m-1,d,hh+3,mm); // 終了時刻は開始の3時間後（カレンダー側で変更できます）
+    dates = `${fmtT(st)}/${fmtT(en)}`;
   }else{
-    list.innerHTML = indices.map(i=>{
-      const e = icsEvents[i];
-      const genre = guessGenre((e.title||'')+(e.location||''));
-      return `
-      <div class="ics-row">
-        <input type="checkbox" ${icsSelected.has(i)?'checked':''} onchange="toggleIcsSelect(${i}, this.checked)">
-        <div class="info">
-          <div class="t">${esc(e.title)}</div>
-          <div class="m">${fmtDate(e.date)}${e.time?' '+esc(e.time):''}${e.location?' ・ '+esc(e.location):''}</div>
-          ${genre ? `<span class="genre-badge" style="color:${genreColor(genre)};border-color:${genreColor(genre)}">${esc(genre)}</span>` : ''}
-        </div>
-      </div>`;
-    }).join('');
+    // 時刻なしは終日の予定
+    dates = `${fmt(new Date(y,m-1,d))}/${fmt(new Date(y,m-1,d+1))}`;
   }
-  updateIcsImportBtn();
-}
-
-function toggleIcsSelect(i, checked){
-  if(checked) icsSelected.add(i); else icsSelected.delete(i);
-  updateIcsImportBtn();
-}
-
-function updateIcsImportBtn(){
-  const visible = new Set(getVisibleIcsIndices());
-  const effectiveCount = [...icsSelected].filter(i=>visible.has(i)).length;
-  const btn = document.getElementById('icsImportBtn');
-  btn.textContent = `選択した予定を取り込む（${effectiveCount}件）`;
-  btn.disabled = effectiveCount === 0;
-}
-
-async function importSelectedIcs(){
-  const visible = new Set(getVisibleIcsIndices());
-  const toAdd = [];
-  let skipped = 0;
-  icsSelected.forEach(i=>{
-    if(!visible.has(i)) return; // 絞り込みで今画面に表示されていない候補は取り込まない
-    const e = icsEvents[i];
-    if(!e) return;
-    const dup = entries.some(x=>x.title===e.title && x.date===e.date);
-    if(dup){ skipped++; return; }
-    toAdd.push({
-      id:'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)+Math.random().toString(36).slice(2,5),
-      genre: guessGenre((e.title||'')+(e.location||'')),
-      date: e.date||'', time: e.time||'', title: e.title, program:'',
-      place: e.location||'', performers:'', review:'', impression:'', rating:0
-    });
+  const params = new URLSearchParams({
+    action:'TEMPLATE',
+    text: e.title || '',
+    dates: dates,
+    ctz: 'Asia/Tokyo',
+    location: e.place || '',
+    details: e.program || ''
   });
-  closeIcsSheet();
-  if(!toAdd.length){ toast('重複していたため取り込む予定はありませんでした'); return; }
-  toast('取り込み中…');
-  try{
-    entries = await apiCall('bulkUpsert', {entries: toAdd});
-    persist(); renderChips(); render();
-    toast(skipped ? `${toAdd.length}件を取り込みました（重複${skipped}件をスキップ）` : `${toAdd.length}件を取り込みました`);
-  }catch(err){
-    toast('取り込みに失敗しました（通信環境をご確認ください）');
-  }
+  window.open('https://calendar.google.com/calendar/render?'+params.toString(), '_blank');
 }
-
-document.getElementById('icsFileInput').addEventListener('change', handleIcsFile);
 </script>
 </body>
 </html>
